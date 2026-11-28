@@ -1,0 +1,17 @@
+{
+  "name": "news-briefing-mcp",
+  "version": "2.0.0",
+  "description": "언론보도 브리핑 MCP 서버(경남·분야별, 네이버·구글 뉴스)",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/mock.test.js",
+    "pack": "npx @anthropic-ai/mcpb pack . news-briefing.mcpb"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}
