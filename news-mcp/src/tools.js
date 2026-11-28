@@ -1,5 +1,5 @@
 // 보고용 도구 로직. 모든 함수는 마크다운 문자열을 돌려준다.
-import { EP, orQuery, todayKST, addDays, normDate, inRange, daysBetween, kstDate, parseRss } from "./api.js";
+import { todayKST, addDays, normDate, daysBetween, kstDate, parseRss } from "./api.js";
 import { expandProviders, LOCAL_PRESS, GN, SECTORS, resolveSector, ISSUE_SIGNALS, sectorGuide, pressGuide } from "./presets.js";
 
 const cut = (s, n) => (s && s.length > n ? s.slice(0, n) + "…" : s || "");
@@ -16,7 +16,7 @@ export function period({ from, to, days, end_date } = {}, defDays = 7) {
 // ---------------------------------------------------------------- 공통 출력
 function footer(c, src, extra = "") {
   const label = c.sourceLabel(src);
-  const warn = src === "bigkinds" ? "" : src === "google"
+  const warn = src === "google"
     ? `\n> ℹ️ **${label}**로 수집했습니다(한 번에 최대 약 100건). 건수는 수집된 기사 기준이고 지역 언론 일부가 빠질 수 있습니다. 네이버 검색 API 키를 넣으면 더 많이 모읍니다.`
     : `\n> ℹ️ **${label}**로 수집했습니다. 건수는 수집된 기사 기준(질의당 최신 최대 1,000건)입니다.`;
   return `${warn}\n\n> 출처: ${label} · 조회일 ${todayKST()}(KST)${extra ? " · " + extra : ""}`;
@@ -25,9 +25,8 @@ function footer(c, src, extra = "") {
 export function articleLine(a, { showSummary = true } = {}) {
   const head = `- **${a.title || "(제목 없음)"}** — ${a.provider || "언론사 미상"}, ${a.published_at || "날짜 미상"}`;
   const link = a.url ? ` · [원문](${a.url})` : "";
-  const id = a.source === "bigkinds" && a.id ? ` · ID ${a.id}` : "";
   const sum = showSummary && a.summary ? `\n  - ${cut(a.summary, 160)}` : "";
-  return head + link + id + sum;
+  return head + link + sum;
 }
 
 const normTitle = (t = "") => t.replace(/\[[^\]]*\]|\([^)]*\)|【[^】]*】|<[^>]*>/g, "").replace(/[^가-힣A-Za-z0-9]/g, "").slice(0, 40);
@@ -81,16 +80,11 @@ export function termFreq(articles, { exclude = [], top = 20 } = {}) {
 
 // ---------------------------------------------------------------- 여러 키워드 검색
 /**
- * 빅카인즈면 OR 질의 1회, 대안 출처면 키워드별로 나눠 검색 후 합친다.
- * prefix가 있으면 모든 키워드에 AND로 건다(예: 지역어).
+ * 키워드별로 나눠 검색한 뒤 합치고 중복을 없앤다.
+ * prefix가 있으면 모든 키워드 앞에 붙인다(예: 지역어 "경남").
  */
 async function multiSearch(c, terms, { prefix = "", from, to, providers = [], limit = 100, source = "auto", perTerm = 30 } = {}) {
   const src = c.pickSource(source);
-  if (src === "bigkinds") {
-    const q = [prefix ? orQuery(Array.isArray(prefix) ? prefix : [prefix]) : "", orQuery(terms)].filter(Boolean).join(" AND ");
-    const r = await c.search({ query: q, from, to, providers, limit, source: src });
-    return { ...r, query: q };
-  }
   const pre = Array.isArray(prefix) ? prefix[0] : prefix;
   const all = [];
   let failed = 0;
@@ -112,15 +106,15 @@ async function multiSearch(c, terms, { prefix = "", from, to, providers = [], li
 
 // ================================================================ 1. 뉴스 검색
 export async function searchNews(c, args) {
-  const { keyword, providers = [], categories = [], sort = "date", limit = 30, source = "auto", byline, offset = 0 } = args;
+  const { keyword, providers = [], sort = "date", limit = 30, source = "auto" } = args;
   const { from, to } = period(args, 7);
   const prov = expandProviders(providers);
-  const r = await c.search({ query: keyword, from, to, providers: prov, categories, sort, limit, source, byline, offset });
-  const arts = r.source === "bigkinds" ? r.articles : dedupe(r.articles);
+  const r = await c.search({ query: keyword, from, to, providers: prov, sort, limit, source });
+  const arts = dedupe(r.articles);
   const lines = [
     `## 뉴스 검색: ${keyword || "(전체)"}`,
-    `- 기간 ${from} ~ ${to}${prov.length ? ` · 언론사 ${prov.join(", ")}` : ""}${categories.length ? ` · 분류 ${categories.join(", ")}` : ""}`,
-    `- ${r.source === "bigkinds" ? `전체 ${fmt(r.total)}건 중 ${arts.length}건 표시` : `수집 ${arts.length}건`}${r.source === "bigkinds" && offset ? ` (${offset + 1}번째부터)` : ""}`,
+    `- 기간 ${from} ~ ${to}${prov.length ? ` · 언론사 ${prov.join(", ")}` : ""}`,
+    `- 수집 ${arts.length}건`,
     "",
   ];
   if (!arts.length) lines.push("검색 결과가 없습니다. 키워드를 줄이거나 기간을 넓혀 보세요.");
@@ -132,64 +126,14 @@ export async function searchNews(c, args) {
   return lines.join("\n") + footer(c, r.source);
 }
 
-// ================================================================ 2. 기사 상세(빅카인즈)
-export async function newsDetail(c, { news_ids = [], max_chars = 3000 }) {
-  if (!news_ids.length) throw new Error("news_ids를 하나 이상 넣으세요(뉴스 검색 결과의 ID).");
-  const ro = await c.bigkinds(EP.NEWS, { news_ids, fields: ["content", "byline", "category", "category_incident", "provider_link_page", "images"] });
-  const docs = ro.documents || [];
-  if (!docs.length) return "해당 ID의 기사를 찾지 못했습니다.";
-  const out = docs.map((d) => {
-    const a = c.constructor.bigkindsArticle(d);
-    return [
-      `## ${a.title}`,
-      `- ${a.provider} · ${a.datetime || a.published_at}${a.byline ? ` · ${a.byline}` : ""}${a.category.length ? ` · 분류 ${a.category.join(", ")}` : ""}`,
-      a.url ? `- 원문: ${a.url}` : "",
-      "",
-      cut(a.content, max_chars) || "(본문 없음)",
-      "",
-      "> 빅카인즈 제공 본문은 저작권상 일부(요약·앞부분)만 제공될 수 있습니다. 인용 시 원문 링크를 확인하세요.",
-    ].filter((x) => x !== "").join("\n");
-  });
-  return out.join("\n\n---\n\n") + footer(c, "bigkinds");
-}
-
-// ================================================================ 3. 이슈 랭킹
-export async function issueRanking(c, { date, providers = [], top = 10, with_articles = 3, source = "auto" }) {
-  const d = normDate(date) || todayKST();
-  const prov = expandProviders(providers);
+// ================================================================ 2. 이슈 후보
+const SEEDS = ["경남", "국회", "정부", "지자체"];
+export async function issueRanking(c, args) {
+  const { top = 10, source = "auto" } = args;
+  const date = normDate(args.date) || todayKST();
+  const providers = expandProviders(args.providers || []);
   const src = c.pickSource(source);
-  if (src !== "bigkinds") return issueRankingFallback(c, { date: d, providers: prov, top, src });
-
-  const ro = await c.bigkinds(EP.ISSUE, { date: d, provider: prov });
-  const topics = (ro.topics || []).slice(0, top);
-  const lines = [`## 오늘의 이슈 랭킹 (${d}${prov.length ? ` · ${prov.join(", ")}` : " · 전체 언론사"})`, ""];
-  if (!topics.length) return lines.concat("해당 날짜의 이슈 랭킹이 없습니다.").join("\n") + footer(c, src);
-  // 대표 기사 제목을 뉴스 조회로 붙인다
-  const ids = topics.flatMap((t) => (t.news_cluster || []).slice(0, with_articles));
-  let docs = new Map();
-  if (ids.length && with_articles > 0) {
-    try {
-      const r = await c.bigkinds(EP.NEWS, { news_ids: ids, fields: ["provider_link_page"] });
-      docs = new Map((r.documents || []).map((x) => [x.news_id, c.constructor.bigkindsArticle(x)]));
-    } catch { /* 제목 없이 진행 */ }
-  }
-  topics.forEach((t, i) => {
-    const kws = String(t.topic_keyword || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8);
-    lines.push(`### ${i + 1}. ${t.topic} (관련 기사 ${fmt((t.news_cluster || []).length)}건)`);
-    if (kws.length) lines.push(`- 핵심어: ${kws.join(", ")}`);
-    if (t.topic_content) lines.push(`- 요지: ${cut(clean1(t.topic_content), 200)}`);
-    for (const id of (t.news_cluster || []).slice(0, with_articles)) {
-      const a = docs.get(id);
-      if (a) lines.push(`  - ${a.title} — ${a.provider}${a.url ? ` [원문](${a.url})` : ""}`);
-    }
-    lines.push("");
-  });
-  return lines.join("\n") + footer(c, src, "이슈 랭킹은 빅카인즈의 기사 군집 분석 결과");
-}
-const clean1 = (s) => String(s).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-
-async function issueRankingFallback(c, { date, providers, top, src }) {
-  // 대안: 그날 수집 기사 제목의 빈출어를 이슈 후보로 본다.
+  // 그날 수집 기사 제목의 빈출어를 이슈 후보로 본다.
   let arts = [];
   if (src === "google" && !providers.length) {
     try {
@@ -198,12 +142,12 @@ async function issueRankingFallback(c, { date, providers, top, src }) {
     } catch { /* 아래 검색으로 */ }
   }
   if (!arts.length) {
-    const r = await multiSearch(c, ["경남", "국회", "정부", "지자체"], { from: date, to: date, providers, limit: 200, source: src, perTerm: 50 });
+    const r = await multiSearch(c, SEEDS, { from: date, to: date, providers, limit: 200, source: src, perTerm: 50 });
     arts = r.articles;
   }
   arts = dedupe(arts);
-  const terms = termFreq(arts, { top });
-  const lines = [`## 이슈 후보(간이 집계) — ${date}`, "", "그날 수집한 기사의 **제목 빈출어**로 이슈 후보를 뽑았습니다(빅카인즈의 군집 기반 이슈 랭킹과는 다른 간이 방식).", ""];
+  const terms = termFreq(arts, { exclude: SEEDS, top });
+  const lines = [`## 오늘의 이슈 후보 — ${date}${providers.length ? ` · ${providers.join(", ")}` : ""}`, "", "그날 수집한 기사의 **제목 빈출어**로 이슈 후보를 뽑았습니다(간이 집계).", ""];
   terms.forEach(([w, n], i) => {
     const ex = arts.filter((a) => a.title.includes(w)).slice(0, 2);
     lines.push(`${i + 1}. **${w}** (${n}건)`);
@@ -212,29 +156,18 @@ async function issueRankingFallback(c, { date, providers, top, src }) {
   return lines.join("\n") + footer(c, src);
 }
 
-// ================================================================ 4. 키워드 추이
+// ================================================================ 3. 키워드 추이
 export async function keywordTrend(c, args) {
-  const { keywords = [], interval = "day", providers = [], categories = [], source = "auto" } = args;
+  const { keywords = [], interval = "day", providers = [], source = "auto" } = args;
   if (!keywords.length) throw new Error("keywords에 비교할 키워드를 하나 이상 넣으세요.");
   const { from, to } = period(args, 30);
   const prov = expandProviders(providers);
   const src = c.pickSource(source);
   const series = [];
   for (const k of keywords.slice(0, 6)) {
-    if (src === "bigkinds") {
-      const ro = await c.bigkinds(EP.TIME_LINE, {
-        query: k, published_at: { from, until: to }, provider: prov, category: categories,
-        category_incident: [], byline: "", provider_subject: [], subject_info: [], subject_info1: [], subject_info2: [], subject_info3: [], subject_info4: [],
-        interval, normalize: "false",
-      });
-      const pts = (ro.time_line || []).map((p) => [labelDate(p.label || p.date), Number(p.hits ?? p.count ?? 0)]);
-      series.push({ k, total: Number(ro.total_hits) || pts.reduce((s, [, n]) => s + n, 0), pts, exact: true });
-    } else {
-      const r = await c.search({ query: k, from, to, providers: prov, limit: 1000, source: src });
-      const arts = dedupe(r.articles);
-      const pts = bucket(byDate(arts), interval);
-      series.push({ k, total: arts.length, pts, exact: false });
-    }
+    const r = await c.search({ query: k, from, to, providers: prov, limit: 1000, source: src });
+    const arts = dedupe(r.articles);
+    series.push({ k, total: arts.length, pts: bucket(byDate(arts), interval) });
   }
   const labels = [...new Set(series.flatMap((s) => s.pts.map(([l]) => l)))].sort();
   const lines = [`## 키워드 보도량 추이 (${from} ~ ${to}, ${{ day: "일별", month: "월별", year: "연별" }[interval] || interval})`, ""];
@@ -246,14 +179,8 @@ export async function keywordTrend(c, args) {
   }
   lines.push("", `| 시점 | ${series.map((s) => s.k).join(" | ")} |`, `|---|${series.map(() => "---:").join("|")}|`);
   for (const l of labels) lines.push(`| ${l} | ${series.map((s) => fmt((s.pts.find((p) => p[0] === l) || [, 0])[1])).join(" | ")} |`);
-  if (src !== "bigkinds") lines.push("", "> 네이버는 질의당 최신 1,000건, 구글은 약 100건까지만 주므로 기사가 많은 키워드는 오래된 구간이 실제보다 적게 잡힙니다. 긴 기간은 기간을 나눠 보거나 월별로 보세요.");
+  lines.push("", "> 네이버는 질의당 최신 1,000건, 구글은 약 100건까지만 주므로 기사가 많은 키워드는 오래된 구간이 실제보다 적게 잡힙니다. 긴 기간은 기간을 나눠 보거나 월별로 보세요.");
   return lines.join("\n") + footer(c, src);
-}
-function labelDate(l) {
-  const s = String(l || "");
-  if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
-  if (/^\d{6}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}`;
-  return s;
 }
 function bucket(pairs, interval) {
   if (interval === "day") return pairs;
@@ -263,26 +190,14 @@ function bucket(pairs, interval) {
   return [...m.entries()].sort();
 }
 
-// ================================================================ 5. 연관어
+// ================================================================ 4. 연관어
 export async function relatedWords(c, args) {
-  const { keyword, providers = [], categories = [], top = 30, source = "auto" } = args;
+  const { keyword, providers = [], top = 30, source = "auto" } = args;
   if (!keyword) throw new Error("keyword가 필요합니다.");
   const { from, to } = period(args, 30);
   const prov = expandProviders(providers);
   const src = c.pickSource(source);
   const lines = [`## 연관어 분석: ${keyword} (${from} ~ ${to})`, ""];
-  if (src === "bigkinds") {
-    const ro = await c.bigkinds(EP.WORD_CLOUD, {
-      query: keyword, published_at: { from, until: to }, provider: prov, category: categories,
-      category_incident: [], byline: "", provider_subject: [], subject_info: [], subject_info1: [], subject_info2: [], subject_info3: [], subject_info4: [],
-    });
-    const nodes = (ro.nodes || []).filter((n) => n.name && n.name !== keyword).sort((a, b) => (b.weight || 0) - (a.weight || 0)).slice(0, top);
-    if (!nodes.length) return lines.concat("연관어가 없습니다.").join("\n") + footer(c, src);
-    lines.push("| 순위 | 연관어 | 가중치 |", "|---:|---|---:|");
-    nodes.forEach((n, i) => lines.push(`| ${i + 1} | ${n.name} | ${Number(n.weight || 0).toFixed(2)} |`));
-    lines.push("", "> 가중치는 빅카인즈 TOPIC RANK 기반 연관도(상대값)입니다.");
-    return lines.join("\n") + footer(c, src);
-  }
   const r = await c.search({ query: keyword, from, to, providers: prov, limit: 300, source: src });
   const arts = dedupe(r.articles);
   const terms = termFreq(arts, { exclude: [keyword], top });
@@ -291,53 +206,7 @@ export async function relatedWords(c, args) {
   return lines.join("\n") + footer(c, src);
 }
 
-// ================================================================ 6. 인용문 검색(빅카인즈)
-export async function searchQuotations(c, args) {
-  const { keyword, speaker, providers = [], limit = 20 } = args;
-  const { from, to } = period(args, 30);
-  const prov = expandProviders(providers);
-  const ro = await c.bigkinds(EP.QUOTATION, {
-    query: keyword || "", published_at: { from, until: to }, provider: prov, category: [], category_incident: [],
-    byline: "", provider_subject: [], subject_info: [], subject_info1: [], subject_info2: [], subject_info3: [], subject_info4: [],
-    sort: { date: "desc" }, return_from: 0, return_size: speaker ? Math.max(limit * 5, 100) : limit,
-  });
-  let docs = ro.documents || [];
-  if (speaker) docs = docs.filter((d) => String(d.source || "").includes(speaker));
-  docs = docs.slice(0, limit);
-  const lines = [`## 인용문 검색: ${keyword || ""}${speaker ? ` · 발언자 '${speaker}'` : ""} (${from} ~ ${to})`, `- 전체 ${fmt(ro.total_hits)}건 중 ${docs.length}건`, ""];
-  for (const d of docs) lines.push(`- **${d.source || "발언자 미상"}**: “${cut(d.quotation, 200)}” — ${d.provider || ""}, ${normDate(d.published_at)}${d.news_id ? ` · ID ${d.news_id}` : ""}`);
-  if (!docs.length) lines.push("인용문이 없습니다.");
-  return lines.join("\n") + footer(c, "bigkinds");
-}
-
-// ================================================================ 7. 인기 검색어·오늘의 키워드(빅카인즈)
-export async function popularQueries(c, args) {
-  const { top = 20 } = args;
-  const { from, to } = period(args, 7);
-  const ro = await c.bigkinds(EP.QUERY_RANK, { from, until: to, offset: top });
-  const qs = (ro.queries || []).slice(0, top);
-  const lines = [`## 빅카인즈 인기 검색어 (${from} ~ ${to})`, "", "| 순위 | 검색어 | 검색 수 |", "|---:|---|---:|"];
-  qs.forEach((q, i) => lines.push(`| ${i + 1} | ${q.query} | ${fmt(q.count)} |`));
-  if (!qs.length) lines.push("| - | 결과 없음 | - |");
-  return lines.join("\n") + footer(c, "bigkinds");
-}
-
-export async function todayKeywords(c) {
-  const ro = await c.bigkinds(EP.TODAY_KEYWORD, {});
-  const lines = [`## 빅카인즈 오늘의 키워드${ro.date ? ` (${labelDate(ro.date)})` : ""}`, ""];
-  const cats = ro.cate_keyword || ro.category_keyword || ro.keywords || ro.cate_ratio || [];
-  if (Array.isArray(cats) && cats.length) {
-    for (const x of cats) {
-      if (typeof x === "string") { lines.push(`- ${x}`); continue; }
-      const name = x.category_name || x.category || x.name || x.word || "";
-      const kw = x.keyword || x.keywords || x.word_list || x.ratio || x.weight || "";
-      lines.push(`- **${name}**: ${Array.isArray(kw) ? kw.map((k) => (typeof k === "string" ? k : k.word || k.keyword || JSON.stringify(k))).join(", ") : kw}`);
-    }
-  } else lines.push("```json", JSON.stringify(ro, null, 2).slice(0, 3000), "```");
-  return lines.join("\n") + footer(c, "bigkinds");
-}
-
-// ================================================================ 8. 경남 언론보도 브리핑
+// ================================================================ 5. 경남 언론보도 브리핑
 export async function gyeongnamBriefing(c, args) {
   const { period_type = "daily", extra_keywords = [], providers = [], per_section = 6, source = "auto", sectors } = args;
   const { from, to } = period(args, period_type === "weekly" ? 7 : 1);
@@ -354,20 +223,20 @@ export async function gyeongnamBriefing(c, args) {
   const secResults = [];
   for (const s of secNames) {
     try {
-      const r = await multiSearch(c, SECTORS[s].slice(0, src === "bigkinds" ? 20 : 4), { prefix: src === "bigkinds" ? ["경남", "경상남도"] : "경남", from, to, providers: prov, limit: 60, source: src, perTerm: 15 });
+      const r = await multiSearch(c, SECTORS[s].slice(0, 4), { prefix: "경남", from, to, providers: prov, limit: 60, source: src, perTerm: 15 });
       secResults.push({ s, r });
     } catch (e) { secResults.push({ s, r: null, err: e.message }); }
   }
   let extra = null;
   if (extra_keywords.length) extra = await multiSearch(c, extra_keywords, { from, to, providers: prov, limit: 80, source: src, perTerm: 20 });
 
-  const cArts = dedupe(council.articles).filter((a) => src === "bigkinds" || /(경남|경상남도)\s?도의(회|원)/.test(a.title + " " + a.summary));
+  const cArts = dedupe(council.articles).filter((a) => /(경남|경상남도)\s?도의(회|원)/.test(a.title + " " + a.summary));
   const gArts = dedupe(gov.articles);
   const lines = [`# 경남 언론보도 ${title} 브리핑`, `- 기간: ${from === to ? from : `${from} ~ ${to}`}${prov.length ? ` · 언론사: ${prov.join(", ")}` : ""}`, ""];
 
   // 핵심 요약
   lines.push("## 1. 핵심 요약");
-  lines.push(`- 도의회 관련 보도 **${fmt(src === "bigkinds" ? council.total : cArts.length)}건**, 도정 관련 **${fmt(src === "bigkinds" ? gov.total : gArts.length)}건**${src === "bigkinds" ? "" : "(수집 기준)"}`);
+  lines.push(`- 도의회 관련 보도 **${fmt(cArts.length)}건**, 도정 관련 **${fmt(gArts.length)}건**(수집 기준)`);
   const secRank = secResults.filter((x) => x.r).map((x) => [x.s, x.r.total]).sort((a, b) => b[1] - a[1]);
   if (secRank.length) lines.push(`- 분야별 보도량 상위: ${secRank.slice(0, 5).map(([s, n]) => `${s} ${fmt(n)}`).join(" · ")}`);
   const allArts = dedupe([...cArts, ...gArts, ...secResults.flatMap((x) => x.r?.articles || [])]);
@@ -383,7 +252,7 @@ export async function gyeongnamBriefing(c, args) {
     lines.push(h);
     if (!arts.length) lines.push("- 해당 기간 보도 없음");
     const sorted = [...arts].sort((a, b) => (b.dup || 1) - (a.dup || 1) || (b.published_at || "").localeCompare(a.published_at || ""));
-    lines.push(...sorted.slice(0, per_section).map((a) => articleLine(a, { showSummary: src === "bigkinds" }) + (a.dup > 1 ? ` · 동일 보도 ${a.dup}개 사` : "")));
+    lines.push(...sorted.slice(0, per_section).map((a) => articleLine(a, { showSummary: src === "naver" }) + (a.dup > 1 ? ` · 동일 보도 ${a.dup}개 사` : "")));
     lines.push("");
   };
   section("## 2. 경상남도의회", cArts);
@@ -412,7 +281,7 @@ export async function gyeongnamBriefing(c, args) {
   return lines.join("\n") + footer(c, src);
 }
 
-// ================================================================ 9. 분야별 언론보도 브리핑
+// ================================================================ 6. 분야별 언론보도 브리핑
 export async function sectorBriefing(c, args) {
   const { sector, keywords = [], region = "경남", providers = [], limit = 20, source = "auto" } = args;
   const { from, to } = period(args, 7);
@@ -421,11 +290,11 @@ export async function sectorBriefing(c, args) {
   if (!terms.length) throw new Error(`분야를 찾지 못했습니다. 다음 중에서 고르거나 keywords를 직접 넣으세요.\n${sectorGuide()}`);
   const prov = expandProviders(providers);
   const src = c.pickSource(source);
-  const prefix = region && region !== "전국" ? (src === "bigkinds" ? (region === "경남" ? ["경남", "경상남도"] : [region]) : region) : "";
-  const r = await multiSearch(c, src === "bigkinds" ? terms : terms.slice(0, 8), { prefix, from, to, providers: prov, limit: Math.max(limit * 3, 60), source: src, perTerm: 20 });
+  const prefix = region && region !== "전국" ? region : "";
+  const r = await multiSearch(c, terms.slice(0, 8), { prefix, from, to, providers: prov, limit: Math.max(limit * 3, 60), source: src, perTerm: 20 });
   const arts = dedupe(r.articles);
   const name = key || keywords.join(", ");
-  const lines = [`# ${name} 분야 언론보도 (${region || "전국"}, ${from} ~ ${to})`, `- 검색어: ${r.query}`, `- ${src === "bigkinds" ? `전체 ${fmt(r.total)}건` : `수집 ${arts.length}건`}`, ""];
+  const lines = [`# ${name} 분야 언론보도 (${region || "전국"}, ${from} ~ ${to})`, `- 검색어: ${r.query}`, `- 수집 ${arts.length}건`, ""];
   const kc = terms.map((t) => [t, arts.filter((a) => (a.title + a.summary).includes(t)).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   if (kc.length) lines.push(`**세부 키워드별 기사 수(표시분)**: ${kc.map(([t, n]) => `${t} ${n}`).join(", ")}`, "");
   const hot = termFreq(arts, { exclude: [...terms, region || ""], top: 10 });
@@ -442,7 +311,7 @@ export async function sectorBriefing(c, args) {
   return lines.join("\n") + footer(c, src);
 }
 
-// ================================================================ 10. 보도 모니터링(전기 대비)
+// ================================================================ 7. 보도 모니터링(전기 대비)
 export async function coverageMonitor(c, args) {
   const { keywords = [], providers = [], compare = true, source = "auto", limit = 10 } = args;
   if (!keywords.length) throw new Error("keywords에 모니터링할 대상(예: 경남도의회, 행정사무감사, 특정 사업명)을 넣으세요.");
@@ -454,14 +323,14 @@ export async function coverageMonitor(c, args) {
   const rows = [];
   const details = [];
   for (const k of keywords.slice(0, 10)) {
-    const cur = await c.search({ query: k, from, to, providers: prov, limit: src === "bigkinds" ? 100 : 300, source: src });
-    const curArts = cur.source === "bigkinds" ? cur.articles : dedupe(cur.articles);
-    const curN = cur.source === "bigkinds" ? cur.total : curArts.length;
+    const cur = await c.search({ query: k, from, to, providers: prov, limit: 300, source: src });
+    const curArts = dedupe(cur.articles);
+    const curN = curArts.length;
     let prevN = null;
     if (compare) {
       try {
-        const prev = await c.search({ query: k, from: pFrom, to: pTo, providers: prov, limit: src === "bigkinds" ? 1 : 300, source: src });
-        prevN = prev.source === "bigkinds" ? prev.total : dedupe(prev.articles).length;
+        const prev = await c.search({ query: k, from: pFrom, to: pTo, providers: prov, limit: 300, source: src });
+        prevN = dedupe(prev.articles).length;
       } catch { prevN = null; }
     }
     const local = curArts.filter((a) => LOCAL_PRESS.has(a.provider)).length;
@@ -481,22 +350,13 @@ export async function coverageMonitor(c, args) {
     if (!d.arts.length) lines.push("- 보도 없음");
     lines.push("");
   }
-  if (src !== "bigkinds") lines.push("> 네이버·구글은 수집 한도가 있어 직전 기간 건수가 실제보다 적을 수 있습니다. 증감률은 방향 참고용입니다.");
+  lines.push("> 네이버·구글은 수집 한도가 있어 직전 기간 건수가 실제보다 적을 수 있습니다. 증감률은 방향 참고용입니다.");
   return lines.join("\n") + footer(c, src);
-}
-
-// ================================================================ 11. 원시 호출·상태
-export async function rawQuery(c, { endpoint, argument = {} }) {
-  const ep = endpoint.startsWith("/") ? endpoint : "/" + endpoint;
-  const ro = await c.bigkinds(ep, argument);
-  const s = JSON.stringify(ro, null, 2);
-  return "```json\n" + (s.length > 12000 ? s.slice(0, 12000) + "\n…(생략)" : s) + "\n```" + footer(c, "bigkinds");
 }
 
 export async function sourceStatus(c) {
   const lines = ["## 언론보도 출처 설정 상태", ""];
-  lines.push(`- 빅카인즈 API(유료, 선택): ${c.hasBigkinds ? `설정됨 (${c.bigkindsBase})` : "미설정 — 인용문·인기검색어·오늘의 키워드·기사 본문만 못 쓰고 나머지는 정상 동작"}`);
-  lines.push(`- 네이버 뉴스 검색 API(무료, 권장): ${c.hasNaver ? "설정됨" : "미설정 — 네이버 클라우드 NAVER API HUB에서 앱을 등록하면 받습니다"}`);
+  lines.push(`- 네이버 뉴스 검색 API(NAVER API HUB, 권장): ${c.hasNaver ? "설정됨" : "미설정 — 네이버 클라우드 NAVER API HUB에서 앱을 등록하면 받습니다"}`);
   lines.push(`- 구글 뉴스 RSS: ${c.hasGoogle ? "사용(키 불필요)" : "끔"}`);
   lines.push(`- 지금 기본으로 쓰는 출처: **${(() => { try { return c.sourceLabel(c.pickSource("auto")); } catch (e) { return e.message; } })()}**`);
   lines.push("", "### 언론사 묶음(providers에 이름으로 넣을 수 있음)", pressGuide(), "", "### 분야(sector)", sectorGuide());

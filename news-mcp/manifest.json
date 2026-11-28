@@ -1,0 +1,95 @@
+{
+  "manifest_version": "0.3",
+  "name": "news-briefing",
+  "display_name": "언론보도 브리핑 (경남·분야별, 네이버·구글 뉴스)",
+  "version": "2.0.0",
+  "description": "네이버 뉴스 검색 API(NAVER API HUB)와 구글 뉴스 RSS로 경남 도정·도의회·분야별 언론보도 브리핑, 뉴스 검색, 보도 모니터링, 키워드 추이·연관어를 만드는 보고용 MCP",
+  "long_description": "경상남도의회 정책지원관 업무용. 경남 언론보도 일일·주간 브리핑, 분야별 보도 브리핑, 현안 보도 모니터링(직전 기간 대비), 뉴스 검색(기간·언론사), 오늘의 이슈 후보, 키워드 보도량 추이, 연관어를 제공합니다. 네이버 API HUB 키를 넣으면 네이버로, 없으면 구글 뉴스 RSS로 검색합니다.",
+  "author": {
+    "name": "경상남도의회 정책지원관"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "src/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/src/index.js"
+      ],
+      "env": {
+        "NAVER_CLIENT_ID": "${user_config.naver_client_id}",
+        "NAVER_CLIENT_SECRET": "${user_config.naver_client_secret}"
+      }
+    }
+  },
+  "user_config": {
+    "naver_client_id": {
+      "type": "string",
+      "title": "네이버 API HUB Client ID (권장, 무료)",
+      "description": "네이버 클라우드 콘솔 > NAVER API HUB에서 앱을 등록(검색 API 선택)하면 나오는 Client ID. 비우면 구글 뉴스로만 검색합니다.",
+      "sensitive": false,
+      "required": false,
+      "default": ""
+    },
+    "naver_client_secret": {
+      "type": "string",
+      "title": "네이버 API HUB Client Secret (권장, 무료)",
+      "description": "위 앱의 Client Secret",
+      "sensitive": true,
+      "required": false,
+      "default": ""
+    }
+  },
+  "tools": [
+    {
+      "name": "gyeongnam_press_briefing",
+      "description": "경남 언론보도 일일·주간 브리핑"
+    },
+    {
+      "name": "sector_press_briefing",
+      "description": "분야별 언론보도 브리핑"
+    },
+    {
+      "name": "coverage_monitor",
+      "description": "보도 모니터링(직전 기간 대비)"
+    },
+    {
+      "name": "search_news",
+      "description": "뉴스 검색"
+    },
+    {
+      "name": "issue_ranking",
+      "description": "오늘의 이슈 후보"
+    },
+    {
+      "name": "keyword_trend",
+      "description": "키워드 보도량 추이"
+    },
+    {
+      "name": "related_words",
+      "description": "함께 나온 말(연관어)"
+    },
+    {
+      "name": "source_status",
+      "description": "출처 설정 상태·사용 안내"
+    }
+  ],
+  "keywords": [
+    "언론보도",
+    "뉴스",
+    "네이버뉴스",
+    "경남",
+    "지방의회"
+  ],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  }
+}
