@@ -33,7 +33,10 @@ const fakeFetch = async (url, init = {}) => {
     }
     return ok({ result: 1, reason: "unknown endpoint" });
   }
-  if (u.host === "openapi.naver.com") {
+  if (u.host === "naverapihub.apigw.ntruss.com" || u.host === "openapi.naver.com") {
+    const hdr = init.headers || {};
+    if (u.host === "naverapihub.apigw.ntruss.com" && hdr["X-NCP-APIGW-API-KEY-ID"] !== "id") return { ok: false, status: 401, text: async () => JSON.stringify({ error: { errorCode: "200", message: "Authentication Failed" } }) };
+    if (u.host === "openapi.naver.com" && hdr["X-Naver-Client-Id"] !== "old") return { ok: false, status: 401, text: async () => "{}" };
     const start = +u.searchParams.get("start");
     const q = u.searchParams.get("query");
     const items = start > 300 ? [] : Array.from({ length: 100 }, (_, i) => {
@@ -60,6 +63,8 @@ async function run(name, fn) {
 const bk = new NewsClient({ bigkindsKey: "TEST", fetchImpl: fakeFetch });
 const nv = new NewsClient({ naverId: "id", naverSecret: "sec", fetchImpl: fakeFetch });
 const gg = new NewsClient({ fetchImpl: fakeFetch });
+const nvOld = new NewsClient({ naverId: "old", naverSecret: "sec", fetchImpl: fakeFetch });
+const nvBad = new NewsClient({ naverId: "bad", naverSecret: "sec", fetchImpl: fakeFetch });
 
 for (const [label, c] of [["빅카인즈", bk], ["네이버", nv], ["구글", gg]]) {
   await run(`${label}/briefing`, () => T.gyeongnamBriefing(c, { period_type: "weekly", extra_keywords: ["행정사무감사"] }));
@@ -75,6 +80,8 @@ await run("빅카인즈/quote", () => T.searchQuotations(bk, { keyword: "재정"
 await run("빅카인즈/popular", () => T.popularQueries(bk, {}));
 await run("빅카인즈/today", () => T.todayKeywords(bk));
 await run("빅카인즈/raw", () => T.rawQuery(bk, { endpoint: "word_cloud", argument: { query: "경남" } }));
+await run("네이버 옛 키 대체", () => T.searchNews(nvOld, { keyword: "경남", days: 3 }));
+try { await T.searchNews(nvBad, { keyword: "x" }); fails++; console.log("!!!!! 잘못된 네이버 키가 성공함"); } catch (e) { console.log("네이버 잘못된 키 안내 OK:", e.message); }
 await run("상태/구글", () => T.sourceStatus(gg));
 // 키 없이 빅카인즈 전용 기능 → 안내 오류여야 함
 try { await T.searchQuotations(gg, { keyword: "x" }); fails++; console.log("!!!!! 키 없는데 인용문이 성공함"); } catch (e) { console.log("\n키 없음 안내 OK:", e.message); }

@@ -1,4 +1,4 @@
-// 언론보도 수집 핵심 모듈: 네이버 뉴스 검색 API·구글 뉴스 RSS(기본, 무료) + 빅카인즈 Open API(선택, 유료)
+// 언론보도 수집 핵심 모듈: 네이버 뉴스 검색 API(NAVER API HUB)·구글 뉴스 RSS(기본, 무료) + 빅카인즈 Open API(선택, 유료)
 // fetch만 사용한다. 모든 검색 결과는 공통 기사 형식(Article)으로 바꿔 돌려준다.
 //
 // Article = { id, title, summary, content, provider, published_at(YYYY-MM-DD), datetime, url,
@@ -19,6 +19,9 @@ export const EP = {
   FEATURE: "/feature",             // 특성 추출
   KEYWORD: "/keyword",             // 키워드 추출
 };
+
+export const NAVER_HUB = "https://naverapihub.apigw.ntruss.com/search/v1/news";
+export const NAVER_LEGACY = "https://openapi.naver.com/v1/search/news.json";
 
 export const NEWS_FIELDS = [
   "byline", "category", "category_incident", "provider_news_id", "provider_link_page",
@@ -65,7 +68,7 @@ export class NewsClient {
   }
 
   sourceLabel(src) {
-    return { bigkinds: "빅카인즈(한국언론진흥재단)", naver: "네이버 뉴스 검색 API", google: "구글 뉴스 RSS" }[src] || src;
+    return { bigkinds: "빅카인즈(한국언론진흥재단)", naver: "네이버 뉴스 검색 API(API HUB)", google: "구글 뉴스 RSS" }[src] || src;
   }
 
   async request(url, init = {}) {
@@ -167,19 +170,31 @@ export class NewsClient {
   }
 
   // ------------------------------------------------------------ 네이버
+  /**
+   * 네이버 뉴스 검색. 2026-07-31부터 신규 키는 NAVER API HUB(네이버 클라우드)에서만 발급된다.
+   * HUB 주소를 먼저 쓰고, 인증 실패(401/403)면 옛 Developers 주소(2027-06-30까지 유지)로 다시 시도한다.
+   */
   async naverPage(query, start, display = 100, sort = "date") {
-    const u = new URL("https://openapi.naver.com/v1/search/news.json");
-    u.searchParams.set("query", query);
-    u.searchParams.set("display", String(display));
-    u.searchParams.set("start", String(start));
-    u.searchParams.set("sort", sort);
-    return this.cached("nv:" + u, async () => {
-      const text = await this.request(u.toString(), {
-        headers: { "X-Naver-Client-Id": this.naverId, "X-Naver-Client-Secret": this.naverSecret, "User-Agent": UA },
-      });
-      const json = JSON.parse(text);
-      if (json.errorCode) throw new Error(`네이버 API 오류 ${json.errorCode}: ${json.errorMessage}`);
-      return json;
+    const qs = new URLSearchParams({ query, display: String(display), start: String(start), sort });
+    return this.cached("nv:" + qs, async () => {
+      const tries = [
+        { url: `${NAVER_HUB}?${qs}&format=json`, headers: { "X-NCP-APIGW-API-KEY-ID": this.naverId, "X-NCP-APIGW-API-KEY": this.naverSecret } },
+        { url: `${NAVER_LEGACY}?${qs}`, headers: { "X-Naver-Client-Id": this.naverId, "X-Naver-Client-Secret": this.naverSecret } },
+      ];
+      let firstErr;
+      for (const t of tries) {
+        try {
+          const text = await this.request(t.url, { headers: { ...t.headers, "User-Agent": UA } });
+          const json = JSON.parse(text);
+          if (json.errorCode) throw new Error(`네이버 검색 오류 ${json.errorCode}: ${json.errorMessage || ""}`);
+          if (json.error) throw new Error(`네이버 API HUB 오류 ${json.error.errorCode || ""}: ${json.error.message || ""}`);
+          return json;
+        } catch (e) {
+          firstErr = firstErr || e;
+          if (!/HTTP 40[13]/.test(e.message)) throw e;
+        }
+      }
+      throw new Error(`네이버 인증 실패: ${firstErr.message.slice(0, 160)} — 네이버 클라우드 NAVER API HUB에서 발급한 Client ID/Secret인지, 앱에 '검색' API를 넣었는지 확인하세요.`);
     });
   }
 

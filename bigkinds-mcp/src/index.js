@@ -18,7 +18,7 @@ const client = new NewsClient({
   disableGoogle: env("DISABLE_GOOGLE_NEWS") === "true",
 });
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const server = new McpServer({ name: "bigkinds-press", version: VERSION });
 
 const date = z.string().regex(/^\d{4}-?\d{2}-?\d{2}$/).optional().describe("YYYY-MM-DD");

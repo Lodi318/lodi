@@ -496,7 +496,7 @@ export async function rawQuery(c, { endpoint, argument = {} }) {
 export async function sourceStatus(c) {
   const lines = ["## 언론보도 출처 설정 상태", ""];
   lines.push(`- 빅카인즈 API(유료, 선택): ${c.hasBigkinds ? `설정됨 (${c.bigkindsBase})` : "미설정 — 인용문·인기검색어·오늘의 키워드·기사 본문만 못 쓰고 나머지는 정상 동작"}`);
-  lines.push(`- 네이버 뉴스 검색 API(무료, 권장): ${c.hasNaver ? "설정됨" : "미설정 — developers.naver.com에서 5분이면 받습니다"}`);
+  lines.push(`- 네이버 뉴스 검색 API(무료, 권장): ${c.hasNaver ? "설정됨" : "미설정 — 네이버 클라우드 NAVER API HUB에서 앱을 등록하면 받습니다"}`);
   lines.push(`- 구글 뉴스 RSS: ${c.hasGoogle ? "사용(키 불필요)" : "끔"}`);
   lines.push(`- 지금 기본으로 쓰는 출처: **${(() => { try { return c.sourceLabel(c.pickSource("auto")); } catch (e) { return e.message; } })()}**`);
   lines.push("", "### 언론사 묶음(providers에 이름으로 넣을 수 있음)", pressGuide(), "", "### 분야(sector)", sectorGuide());

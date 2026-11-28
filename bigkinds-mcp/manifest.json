@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "bigkinds-press",
   "display_name": "언론보도 브리핑 (네이버·구글 뉴스, 빅카인즈 선택)",
-  "version": "1.1.0",
-  "description": "네이버 뉴스 검색 API(무료)와 구글 뉴스 RSS(키 불필요)로 경남 도정·도의회·분야별 언론보도 브리핑, 뉴스 검색, 보도 모니터링, 키워드 추이·연관어를 만드는 보고용 MCP. 유료 빅카인즈 API 키가 있으면 이슈 랭킹·인용문 등 추가 기능 사용",
+  "version": "1.2.0",
+  "description": "네이버 뉴스 검색 API(NAVER API HUB, 현재 무료)와 구글 뉴스 RSS(키 불필요)로 경남 도정·도의회·분야별 언론보도 브리핑, 뉴스 검색, 보도 모니터링, 키워드 추이·연관어를 만드는 보고용 MCP. 유료 빅카인즈 API 키가 있으면 이슈 랭킹·인용문 등 추가 기능 사용",
   "long_description": "경상남도의회 정책지원관 업무용. 경남 언론보도 일일·주간 브리핑, 분야별 보도 브리핑, 현안 보도 모니터링(직전 기간 대비), 뉴스 검색(기간·언론사), 키워드 보도량 추이, 연관어를 제공합니다. 기본 출처는 무료인 네이버 뉴스 검색 API와 구글 뉴스 RSS이며, 빅카인즈(유료) 키는 선택 사항입니다.",
   "author": {
     "name": "경상남도의회 정책지원관"
@@ -27,16 +27,16 @@
   "user_config": {
     "naver_client_id": {
       "type": "string",
-      "title": "네이버 검색 API Client ID (권장, 무료)",
-      "description": "developers.naver.com > Application > 애플리케이션 등록(사용 API: 검색)에서 바로 받습니다. 비우면 구글 뉴스로만 검색합니다.",
+      "title": "네이버 API HUB Client ID (권장, 무료)",
+      "description": "네이버 클라우드 콘솔 > NAVER API HUB에서 앱을 등록(검색 API 선택)하면 나오는 Client ID. 옛 developers.naver.com 키도 2027년 6월까지는 됩니다. 비우면 구글 뉴스로만 검색합니다.",
       "sensitive": false,
       "required": false,
       "default": ""
     },
     "naver_client_secret": {
       "type": "string",
-      "title": "네이버 검색 API Client Secret (권장, 무료)",
-      "description": "위 Client ID와 함께 받은 Secret",
+      "title": "네이버 API HUB Client Secret (권장, 무료)",
+      "description": "위 앱의 Client Secret",
       "sensitive": true,
       "required": false,
       "default": ""
