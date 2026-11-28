@@ -1,4 +1,4 @@
-// 언론보도 수집 핵심 모듈: 빅카인즈 Open API + 대안 출처(네이버 뉴스 검색 API, 구글 뉴스 RSS)
+// 언론보도 수집 핵심 모듈: 네이버 뉴스 검색 API·구글 뉴스 RSS(기본, 무료) + 빅카인즈 Open API(선택, 유료)
 // fetch만 사용한다. 모든 검색 결과는 공통 기사 형식(Article)으로 바꿔 돌려준다.
 //
 // Article = { id, title, summary, content, provider, published_at(YYYY-MM-DD), datetime, url,
@@ -50,18 +50,18 @@ export class NewsClient {
   /** 사용할 검색 출처. auto면 빅카인즈 > 네이버 > 구글 순. */
   pickSource(source = "auto") {
     if (source === "bigkinds") {
-      if (!this.hasBigkinds) throw new Error("빅카인즈 API 키가 설정되어 있지 않습니다. 설정에서 키를 넣거나 source를 auto로 두세요.");
+      if (!this.hasBigkinds) throw new Error("빅카인즈 API 키(유료)가 설정되어 있지 않습니다. source를 auto로 두면 네이버·구글 뉴스로 검색합니다.");
       return "bigkinds";
     }
     if (source === "naver") {
-      if (!this.hasNaver) throw new Error("네이버 검색 API Client ID/Secret이 설정되어 있지 않습니다.");
+      if (!this.hasNaver) throw new Error("네이버 검색 API Client ID/Secret이 설정되어 있지 않습니다. 확장 프로그램 설정에서 넣거나 source를 auto로 두세요(구글 뉴스 사용).");
       return "naver";
     }
     if (source === "google") return "google";
     if (this.hasBigkinds) return "bigkinds";
     if (this.hasNaver) return "naver";
     if (this.hasGoogle) return "google";
-    throw new Error("사용 가능한 뉴스 출처가 없습니다. 빅카인즈 키 또는 네이버 API 키를 설정하세요.");
+    throw new Error("사용 가능한 뉴스 출처가 없습니다. 네이버 검색 API 키를 설정하세요.");
   }
 
   sourceLabel(src) {
@@ -95,7 +95,7 @@ export class NewsClient {
   // ------------------------------------------------------------ 빅카인즈
   /** 빅카인즈 호출. return_object를 돌려준다. */
   async bigkinds(endpoint, argument = {}) {
-    if (!this.hasBigkinds) throw new Error("빅카인즈 API 키가 필요한 기능입니다. 설치 안내의 'API 키 신청' 절차를 참고하세요.");
+    if (!this.hasBigkinds) throw new Error("이 기능은 유료 빅카인즈 API 키가 있어야 합니다. 키 없이 쓰려면 search_news·keyword_trend·related_words·issue_ranking처럼 네이버·구글 뉴스로 동작하는 도구를 쓰세요.");
     const body = JSON.stringify({ access_key: this.bigkindsKey, argument });
     return this.cached("bk:" + endpoint + body, async () => {
       const bases = [this.bigkindsBase];

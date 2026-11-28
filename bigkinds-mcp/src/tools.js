@@ -16,8 +16,9 @@ export function period({ from, to, days, end_date } = {}, defDays = 7) {
 // ---------------------------------------------------------------- 공통 출력
 function footer(c, src, extra = "") {
   const label = c.sourceLabel(src);
-  const warn = src === "bigkinds" ? "" :
-    `\n> ℹ️ 빅카인즈 키 없이 **${label}**로 수집했습니다. 건수는 수집된 기사 기준이며(빅카인즈 전수 집계 아님), 지역 언론 일부가 빠질 수 있습니다.`;
+  const warn = src === "bigkinds" ? "" : src === "google"
+    ? `\n> ℹ️ **${label}**로 수집했습니다(한 번에 최대 약 100건). 건수는 수집된 기사 기준이고 지역 언론 일부가 빠질 수 있습니다. 네이버 검색 API 키를 넣으면 더 많이 모읍니다.`
+    : `\n> ℹ️ **${label}**로 수집했습니다. 건수는 수집된 기사 기준(질의당 최신 최대 1,000건)입니다.`;
   return `${warn}\n\n> 출처: ${label} · 조회일 ${todayKST()}(KST)${extra ? " · " + extra : ""}`;
 }
 
@@ -202,7 +203,7 @@ async function issueRankingFallback(c, { date, providers, top, src }) {
   }
   arts = dedupe(arts);
   const terms = termFreq(arts, { top });
-  const lines = [`## 이슈 후보(간이 집계) — ${date}`, "", "빅카인즈 키가 없어 **기사 제목 빈출어**로 이슈 후보를 뽑았습니다. 빅카인즈의 군집 기반 이슈 랭킹과는 다릅니다.", ""];
+  const lines = [`## 이슈 후보(간이 집계) — ${date}`, "", "그날 수집한 기사의 **제목 빈출어**로 이슈 후보를 뽑았습니다(빅카인즈의 군집 기반 이슈 랭킹과는 다른 간이 방식).", ""];
   terms.forEach(([w, n], i) => {
     const ex = arts.filter((a) => a.title.includes(w)).slice(0, 2);
     lines.push(`${i + 1}. **${w}** (${n}건)`);
@@ -245,7 +246,7 @@ export async function keywordTrend(c, args) {
   }
   lines.push("", `| 시점 | ${series.map((s) => s.k).join(" | ")} |`, `|---|${series.map(() => "---:").join("|")}|`);
   for (const l of labels) lines.push(`| ${l} | ${series.map((s) => fmt((s.pts.find((p) => p[0] === l) || [, 0])[1])).join(" | ")} |`);
-  if (src !== "bigkinds") lines.push("", "> 대안 출처는 최근 기사 일부만 수집하므로(최대 1,000건) 오래된 구간은 실제보다 적게 잡힙니다. 정확한 추이는 빅카인즈 키가 필요합니다.");
+  if (src !== "bigkinds") lines.push("", "> 네이버는 질의당 최신 1,000건, 구글은 약 100건까지만 주므로 기사가 많은 키워드는 오래된 구간이 실제보다 적게 잡힙니다. 긴 기간은 기간을 나눠 보거나 월별로 보세요.");
   return lines.join("\n") + footer(c, src);
 }
 function labelDate(l) {
@@ -285,7 +286,7 @@ export async function relatedWords(c, args) {
   const r = await c.search({ query: keyword, from, to, providers: prov, limit: 300, source: src });
   const arts = dedupe(r.articles);
   const terms = termFreq(arts, { exclude: [keyword], top });
-  lines.push(`빅카인즈 키가 없어 수집 기사 ${arts.length}건의 제목·요약 **동시출현 빈도**로 계산했습니다.`, "", "| 순위 | 연관어 | 출현 기사 수 |", "|---:|---|---:|");
+  lines.push(`수집 기사 ${arts.length}건의 제목·요약 **동시출현 빈도**로 계산했습니다.`, "", "| 순위 | 연관어 | 출현 기사 수 |", "|---:|---|---:|");
   terms.forEach(([w, n], i) => lines.push(`| ${i + 1} | ${w} | ${n} |`));
   return lines.join("\n") + footer(c, src);
 }
@@ -480,7 +481,7 @@ export async function coverageMonitor(c, args) {
     if (!d.arts.length) lines.push("- 보도 없음");
     lines.push("");
   }
-  if (src !== "bigkinds") lines.push("> 직전 기간 건수는 대안 출처의 수집 한도 때문에 실제보다 적을 수 있어, 증감률은 방향 참고용입니다.");
+  if (src !== "bigkinds") lines.push("> 네이버·구글은 수집 한도가 있어 직전 기간 건수가 실제보다 적을 수 있습니다. 증감률은 방향 참고용입니다.");
   return lines.join("\n") + footer(c, src);
 }
 
@@ -494,8 +495,8 @@ export async function rawQuery(c, { endpoint, argument = {} }) {
 
 export async function sourceStatus(c) {
   const lines = ["## 언론보도 출처 설정 상태", ""];
-  lines.push(`- 빅카인즈 API: ${c.hasBigkinds ? `설정됨 (${c.bigkindsBase})` : "미설정 — 이슈 랭킹·인용문·인기검색어·정확한 추이/연관어는 키가 있어야 합니다"}`);
-  lines.push(`- 네이버 뉴스 검색 API: ${c.hasNaver ? "설정됨" : "미설정"}`);
+  lines.push(`- 빅카인즈 API(유료, 선택): ${c.hasBigkinds ? `설정됨 (${c.bigkindsBase})` : "미설정 — 인용문·인기검색어·오늘의 키워드·기사 본문만 못 쓰고 나머지는 정상 동작"}`);
+  lines.push(`- 네이버 뉴스 검색 API(무료, 권장): ${c.hasNaver ? "설정됨" : "미설정 — developers.naver.com에서 5분이면 받습니다"}`);
   lines.push(`- 구글 뉴스 RSS: ${c.hasGoogle ? "사용(키 불필요)" : "끔"}`);
   lines.push(`- 지금 기본으로 쓰는 출처: **${(() => { try { return c.sourceLabel(c.pickSource("auto")); } catch (e) { return e.message; } })()}**`);
   lines.push("", "### 언론사 묶음(providers에 이름으로 넣을 수 있음)", pressGuide(), "", "### 분야(sector)", sectorGuide());

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 빅카인즈 언론보도 맞춤 MCP 서버 (경상남도의회 정책지원관 보고용)
+// 언론보도 브리핑 MCP 서버(네이버·구글 뉴스 기본, 빅카인즈 선택) (경상남도의회 정책지원관 보고용)
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -18,12 +18,12 @@ const client = new NewsClient({
   disableGoogle: env("DISABLE_GOOGLE_NEWS") === "true",
 });
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const server = new McpServer({ name: "bigkinds-press", version: VERSION });
 
 const date = z.string().regex(/^\d{4}-?\d{2}-?\d{2}$/).optional().describe("YYYY-MM-DD");
 const providers = z.array(z.string()).default([]).describe("언론사 이름 또는 묶음. 묶음: 경남지역지, 부울경, 중앙지, 경제지, 방송, 전국. 예: ['경남지역지'], ['경남신문','KBS']");
-const source = z.enum(["auto", "bigkinds", "naver", "google"]).default("auto").describe("뉴스 출처. auto는 빅카인즈 > 네이버 > 구글 뉴스 순으로 설정된 것을 쓴다");
+const source = z.enum(["auto", "bigkinds", "naver", "google"]).default("auto").describe("뉴스 출처. auto는 설정된 것 중 빅카인즈(유료, 선택) > 네이버 > 구글 뉴스 순");
 const days = (d, max = 90) => z.number().int().min(1).max(max).default(d).describe(`기간(일). 기본 ${d}`);
 
 function register(name, title, description, shape, fn) {
@@ -97,7 +97,7 @@ register(
 register(
   "search_news",
   "뉴스 검색",
-  "키워드·기간·언론사·분류로 뉴스를 검색한다. 빅카인즈 질의 문법(AND, OR, NOT은 '-', 구문은 큰따옴표) 사용 가능. 예: '경남 AND (돌봄 OR 늘봄)'.",
+  "키워드·기간·언론사로 뉴스를 검색한다(분류·기자 필터는 빅카인즈 전용). 질의 문법(AND, OR, NOT은 '-', 구문은 큰따옴표) 사용 가능. 예: '경남 AND (돌봄 OR 늘봄)'.",
   {
     keyword: z.string().describe("검색어"),
     days: days(7, 3650),
@@ -118,7 +118,7 @@ register(
 register(
   "get_news_detail",
   "기사 상세(빅카인즈)",
-  "뉴스 검색 결과의 빅카인즈 기사 ID로 본문(제공 범위 내)·기자·분류·원문 링크를 가져온다. 빅카인즈 키 필요.",
+  "뉴스 검색 결과의 빅카인즈 기사 ID로 본문(제공 범위 내)·기자·분류·원문 링크를 가져온다. 유료 빅카인즈 키가 있을 때만 동작.",
   {
     news_ids: z.array(z.string()).min(1).max(20),
     max_chars: z.number().int().min(200).max(20000).default(3000),
@@ -129,7 +129,7 @@ register(
 register(
   "issue_ranking",
   "오늘의 이슈 랭킹",
-  "빅카인즈가 그날 기사를 군집 분석해 낸 이슈 순위(이슈명·핵심어·관련 기사 수·대표 기사)를 보여준다. 언론사 묶음(예: 경남지역지)으로 좁힐 수 있다. 키가 없으면 기사 제목 빈출어로 이슈 후보를 간이 집계한다.",
+  "그날 보도의 주요 이슈 후보를 순위로 보여준다. 기본(네이버·구글 뉴스)은 수집 기사 제목 빈출어로 집계하고, 유료 빅카인즈 키가 있으면 빅카인즈 군집 분석 이슈 랭킹(이슈명·핵심어·관련 기사 수·대표 기사)을 쓴다. 언론사 묶음(예: 경남지역지)으로 좁힐 수 있다.",
   {
     date: date,
     providers,
@@ -161,7 +161,7 @@ register(
 register(
   "related_words",
   "연관어 분석",
-  "키워드와 함께 보도되는 연관어를 가중치 순으로 보여준다(빅카인즈 TOPIC RANK). 키가 없으면 수집 기사 제목·요약의 동시출현 빈도로 계산한다.",
+  "키워드와 함께 보도되는 연관어를 가중치 순으로 보여준다(빅카인즈 TOPIC RANK). 기본(네이버·구글)은 수집 기사 제목·요약의 동시출현 빈도로 계산하고, 빅카인즈 키가 있으면 TOPIC RANK 가중치를 쓴다.",
   {
     keyword: z.string(),
     days: days(30, 3650),
@@ -179,7 +179,7 @@ register(
 register(
   "search_quotations",
   "인용문(발언) 검색",
-  "뉴스에 인용된 발언을 키워드·발언자로 찾는다. 예: '지방재정' 관련 행안부 장관·도지사 발언. 빅카인즈 키 필요.",
+  "뉴스에 인용된 발언을 키워드·발언자로 찾는다. 예: '지방재정' 관련 행안부 장관·도지사 발언. 유료 빅카인즈 키가 있을 때만 동작.",
   {
     keyword: z.string().optional(),
     speaker: z.string().optional().describe("발언자 이름·직함 일부"),
@@ -196,7 +196,7 @@ register(
 register(
   "popular_queries",
   "빅카인즈 인기 검색어",
-  "기간 내 빅카인즈 이용자들이 많이 검색한 검색어 순위. 빅카인즈 키 필요.",
+  "기간 내 빅카인즈 이용자들이 많이 검색한 검색어 순위. 유료 빅카인즈 키가 있을 때만 동작.",
   { days: days(7, 90), end_date: date, from: date, to: date, top: z.number().int().min(1).max(100).default(20) },
   T.popularQueries
 );
@@ -204,7 +204,7 @@ register(
 register(
   "today_keywords",
   "빅카인즈 오늘의 키워드",
-  "빅카인즈 첫 화면의 분야별 오늘의 키워드. 빅카인즈 키 필요.",
+  "빅카인즈 첫 화면의 분야별 오늘의 키워드. 유료 빅카인즈 키가 있을 때만 동작.",
   {},
   T.todayKeywords
 );
