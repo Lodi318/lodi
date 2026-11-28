@@ -1,0 +1,16 @@
+{
+  "name": "lofin-mcp",
+  "version": "1.0.0",
+  "description": "지방재정365 맞춤 MCP 서버 (경상남도의회 정책지원관 재정감시·보고용)",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/mock.test.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

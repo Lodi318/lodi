@@ -1,0 +1,47 @@
+{
+  "manifest_version": "0.3",
+  "name": "lofin365",
+  "display_name": "지방재정365 (예산·결산·집행·재정지표)",
+  "version": "1.0.0",
+  "description": "행정안전부 지방재정365 Open API로 자치단체 예산·결산·세부사업 집행·재정지표·채무·기금을 조회하고 재정감시 보고서를 만드는 MCP",
+  "long_description": "경상남도의회 정책지원관 업무용. 경남도와 18개 시군, 전국 시도·시군의 재정자립도·자주도·채무비율·통합재정수지 비교와 3~5년 시계열, 분야별·재원별 세출예산, 세입 구조, 세부사업 집행률 저조·반복 불용 탐지, 결산상잉여금, 기금 쌓아두기 점검, 종합 재정감시 보고서를 제공합니다.",
+  "author": { "name": "경상남도의회 정책지원관" },
+  "server": {
+    "type": "node",
+    "entry_point": "src/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/src/index.js"],
+      "env": { "LOFIN_API_KEY": "${user_config.api_key}" }
+    }
+  },
+  "user_config": {
+    "api_key": {
+      "type": "string",
+      "title": "지방재정365 인증키",
+      "description": "lofin365.go.kr 로그인 → 재정데이터 개방 → Open API 인증키 신청에서 받은 키를 붙여 넣으세요.",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "tools": [
+    { "name": "budget_watch_report", "description": "재정감시 종합 보고서" },
+    { "name": "fiscal_profile", "description": "재정 프로필(핵심 지표·비교군 순위)" },
+    { "name": "indicator_trend", "description": "재정지표 시계열(3~5년)" },
+    { "name": "compare_regions", "description": "타 시도·시군 비교" },
+    { "name": "expenditure_budget", "description": "세출예산 분석(분야별·재원별)" },
+    { "name": "revenue_structure", "description": "세입 구조" },
+    { "name": "execution_status", "description": "세부사업 집행 현황·집행률 저조 사업" },
+    { "name": "repeated_underspend", "description": "반복 불용·집행부진 사업 추적" },
+    { "name": "settlement_summary", "description": "결산 요약(잉여금·예산 대비 결산)" },
+    { "name": "debt_report", "description": "채무·부채 보고" },
+    { "name": "fund_report", "description": "기금 운용 점검" },
+    { "name": "list_datasets", "description": "지방재정365 자료코드 목록" },
+    { "name": "inspect_dataset", "description": "자료 구조 살펴보기" },
+    { "name": "query_dataset", "description": "지방재정365 자료 직접 조회(고급)" },
+    { "name": "check_connection", "description": "연결·자료 점검" }
+  ],
+  "keywords": ["지방재정", "지방재정365", "예산", "결산", "지방의회", "재정감시"],
+  "license": "MIT",
+  "compatibility": { "platforms": ["win32", "darwin", "linux"], "runtimes": { "node": ">=18.0.0" } }
+}
