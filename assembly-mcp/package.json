@@ -1,0 +1,17 @@
+{
+  "name": "open-assembly-mcp",
+  "version": "1.0.1",
+  "description": "열린국회정보 맞춤 MCP 서버",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "type": "module"
+}
